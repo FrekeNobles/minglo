@@ -1,25 +1,13 @@
-import { useState } from 'react'
+import { useAuth } from './context/AuthContext'
 import AuthPage from './pages/AuthPage'
 import ChatPage from './pages/ChatPage'
-import {type AuthUser, type AppView } from './types'
 
 export default function App() {
-  const [view, setView] = useState<AppView>('auth')
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const { authUser, logout } = useAuth()
 
-  const handleLogin = (user: AuthUser) => {
-    setAuthUser(user)
-    setView('chat')
+  if (!authUser) {
+    return <AuthPage onLogin={() => {}} />
   }
 
-  const handleLogout = () => {
-    setAuthUser(null)
-    setView('auth')
-  }
-
-  if (view === 'auth') {
-    return <AuthPage onLogin={handleLogin} />
-  }
-
-  return <ChatPage authUser={authUser!} onLogout={handleLogout} />
+  return <ChatPage authUser={authUser} onLogout={logout} />
 }
