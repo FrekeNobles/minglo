@@ -38,6 +38,11 @@ export default function AuthPage({ onLogin }: Props) {
       setValidationError('Username must be at least 3 characters')
       return false
     }
+    const usernameRegex = /^[a-zA-Z0-9_-]+$/
+    if (!usernameRegex.test(username)) {
+      setValidationError('Username may only contain letters, digits, _ and -')
+      return false
+    }
     if (!password) {
       setValidationError('Password is required')
       return false
@@ -72,6 +77,7 @@ export default function AuthPage({ onLogin }: Props) {
         token: '',
         publicKey: '',
       })
+      
     } catch {
       // Error is handled in context — displayed below
     }
@@ -255,7 +261,11 @@ export default function AuthPage({ onLogin }: Props) {
               <div className="flex items-start gap-2 px-3 py-2.5 bg-red-500/10 
                               border border-red-500/20 rounded-xl">
                 <span className="text-red-400 text-xs mt-0.5">⚠</span>
-                <p className="text-xs text-red-400">{displayError}</p>
+                <p className="text-xs text-red-400">
+                  {typeof displayError === 'string'
+                    ? displayError
+                    : 'Something went wrong. Please try again.'}
+                </p>
               </div>
             )}
 

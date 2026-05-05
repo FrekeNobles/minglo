@@ -3,10 +3,10 @@ import {
   useContext,
   useState,
   useCallback,
- type  ReactNode,
+  type ReactNode,
 } from 'react'
-import { authApi, type AuthResponse } from '../lib/api'
-import {type  AuthUser } from '../types'
+import { authApi } from '../lib/api'
+import { type AuthUser } from '../types'
 import { useCrypto } from './CryptoContext'
 
 interface AuthContextValue {
@@ -25,93 +25,119 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
   const { initKeys, clearKeys } = useCrypto()
 
-  const handleAuthResponse = useCallback(
-    async (response: AuthResponse) => {
-      // 1. Init or load keys for this user
-      //    Returns the public key as Base64
-      const publicKeyB64 = await initKeys(response.id)
-
-      // 2. If the server returned a different public key (new device),
-      //    update it on the backend
-      if (response.public_key !== publicKeyB64) {
-        await authApi.updatePublicKey(publicKeyB64, response.token)
-      }
-
-      // 3. Store auth user in state (token lives in memory only — not localStorage)
-      const user: AuthUser = {
-        id: response.id,
-        username: response.username,
-        token: response.token,
-        publicKey: publicKeyB64,
-      }
-
-      setAuthUser(user)
-    },
-    [initKeys]
-  )
-
+  // ─── Login ────────────────────────────────────────────────────────────────
   const login = useCallback(
     async (username: string, password: string) => {
       setIsLoading(true)
       setError(null)
+
       try {
         const response = await authApi.login({ username, password })
-        await handleAuthResponse(response)
+        console.log('FULL LOGIN RESPONSE:', JSON.stringify(response, null, 2))
+        const { user } = response
+
+        const { loadKeyPair, saveKeyPair } = await import('../lib/keyStore')
+        const { importPublicKey, unwrapPrivateKey } = await import('../lib/crypto')
+
+        // Check if keys already exist on this device
+        let existing = await loadKeyPair(user.id)
+
+        if (!existing) {
+          // New device — unwrap private key from backend using password
+          const privateKey = await unwrapPrivateKey(
+            user.wrapped_private_key,
+            password,
+            user.pbkdf2_salt,
+            // user.wrap_iv,
+          )
+          const publicKey = await importPublicKey(user.public_key)
+          await saveKeyPair(user.id, publicKey, privateKey)
+          existing = { publicKey, privateKey }
+        }
+
+        // Load keys into context
+        const publicKeyB64 = await initKeys(user.id)
+
+        const authUser: AuthUser = {
+          id: user.id,
+          username: user.username,
+          token: response.access_token,
+          publicKey: publicKeyB64,
+        }
+
+        setAuthUser(authUser)
       } catch (err: unknown) {
+        console.error('LOGIN ERROR:', err)
         setError(err instanceof Error ? err.message : 'Login failed')
         throw err
       } finally {
         setIsLoading(false)
       }
     },
-    [handleAuthResponse]
+    [initKeys]
   )
 
+  // ─── Register ─────────────────────────────────────────────────────────────
   const register = useCallback(
     async (username: string, password: string) => {
       setIsLoading(true)
       setError(null)
+
       try {
-        // Generate keys first so we can register with public key
-        const { generateKeyPair, exportPublicKey } = await import('../lib/crypto')
+        const { generateKeyPair, exportPublicKey, wrapPrivateKey } =
+          await import('../lib/crypto')
         const { saveKeyPair } = await import('../lib/keyStore')
 
+        // 1. Generate RSA key pair in browser
         const keyPair = await generateKeyPair()
         const publicKeyB64 = await exportPublicKey(keyPair.publicKey)
 
-        // Register with public key included
+        // 2. Wrap private key with password — { wrappedKey, salt, wrapIv }
+        const { wrappedKey, salt } = await wrapPrivateKey(
+          keyPair.privateKey,
+          password
+        )
+
+        // 3. Register — send public key + wrapped private key + salt + iv
         const response = await authApi.register({
           username,
+          display_name: username,
           password,
           public_key: publicKeyB64,
+          wrapped_private_key: wrappedKey,
+          pbkdf2_salt: salt,
+          // wrap_iv: wrapIv,          // ← was missing before
         })
 
-        // Save keys to IndexedDB under the new user id
-        await saveKeyPair(response.id, keyPair.publicKey, keyPair.privateKey)
+        // 4. Save raw keys to IndexedDB under the new user id
+        await saveKeyPair(response.user.id, keyPair.publicKey, keyPair.privateKey)
 
-        // Now init from IndexedDB (loads what we just saved)
-        await initKeys(response.id)
+        // 5. Load keys into crypto context
+        const publicKeyFromStore = await initKeys(response.user.id)
 
-        const user: AuthUser = {
-          id: response.id,
-          username: response.username,
-          token: response.token,
-          publicKey: publicKeyB64,
+        const authUser: AuthUser = {
+          id: response.user.id,
+          username: response.user.username,
+          token: response.access_token,
+          publicKey: publicKeyFromStore,
         }
 
-        setAuthUser(user)
+        setAuthUser(authUser)
       } catch (err: unknown) {
+        console.error('REGISTER ERROR:', err)
         setError(err instanceof Error ? err.message : 'Registration failed')
         throw err
       } finally {
         setIsLoading(false)
       }
     },
-    [initKeys]
+    [initKeys]                      // ← was missing before
   )
 
+  // ─── Logout ───────────────────────────────────────────────────────────────
   const logout = useCallback(async () => {
     if (authUser) {
       await clearKeys(authUser.id)

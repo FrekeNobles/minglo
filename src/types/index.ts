@@ -11,7 +11,7 @@ export interface Message {
   senderId: string;
   recipientId: string;
   ciphertext: string;       // Encrypted message content (what backend stores)
-  encryptedKey: string;     // AES key encrypted with recipient's RSA public key
+  encrypted_key: string     // AES key encrypted with recipient's RSA public key
   iv: string;               // Initialization vector for AES-GCM
   timestamp: string;
   status: 'sending' | 'sent' | 'delivered' | 'failed';
@@ -33,6 +33,7 @@ export interface AuthUser {
   token: string;
   publicKey: string;
 }
+
 
 export interface KeyPair {
   publicKey: CryptoKey;
