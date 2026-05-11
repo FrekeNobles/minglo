@@ -108,25 +108,37 @@ export interface UserResponse {
 }
 
 export const usersApi = {
-  search: (username: string, token: string) =>
-    request<UserResponse[]>(
-      `/users/search?username=${encodeURIComponent(username)}`,
+  search: async (username: string, token: string) => {
+    console.log('SEARCHING:', `/users/search?username=${encodeURIComponent(username)}`)
+    const result = await request<UserResponse[]>(
+     `/users/search?q=${encodeURIComponent(username)}`,
       {},
       token
-    ),
-
-  getById: (userId: string, token: string) =>
-    request<UserResponse>(`/users/${userId}`, {}, token),
+    )
+    console.log('SEARCH RESULT:', result)
+    return result
+  },
 }
+
+// export const usersApi = {
+//   search: (username: string, token: string) =>
+//     request<UserResponse[]>(
+//       `/users/search?username=${encodeURIComponent(username)}`,
+//       {},
+//       token
+//     ),
+
+//   getById: (userId: string, token: string) =>
+//     request<UserResponse>(`/users/${userId}`, {}, token),
+// }
 
 // ─── Conversations ─────────────────────────────────────────────────────────
 
 export interface ConversationResponse {
-  id: string
-  participants: UserResponse[]
-  last_message?: MessageResponse
-  last_activity: string
-  unread_count: number
+  user_id: string
+  display_name: string
+  username: string
+  last_message_at: string | null
 }
 
 export const conversationsApi = {
